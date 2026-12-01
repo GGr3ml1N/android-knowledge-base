@@ -44,6 +44,7 @@ curl [ОПЦИИ]... [URL]...
 | `--connect-timeout <сек>` | Таймаут на установку соединения |
 | `--max-time <сек>` | Общий таймаут запроса |
 | `-x, --proxy <host:port>` | Отправить запрос через прокси |
+| `-A, --user-agent <строка>` | Задать заголовок `User-Agent` (по умолчанию уходит `curl/<версия>`) |
 
 ## ПРИМЕРЫ
 
@@ -79,6 +80,17 @@ curl -v http://localhost:8080/workouts
 # GET с query-параметром
 curl -G -d "page=2" http://localhost:8080/workouts
 # эквивалентно: curl "http://localhost:8080/workouts?page=2"
+
+# Антибот-фильтр по User-Agent (живой кейс metanit.com):
+# дефолтный curl → 403, браузерный UA → 200
+curl -s -o /dev/null -w "%{http_code}" https://metanit.com/java/tutorial/3.2.php
+curl -s -o /dev/null -w "%{http_code}" \
+     -A "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36" \
+     https://metanit.com/java/tutorial/3.2.php
+
+# То же самое через явный заголовок
+curl -H "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36" \
+     https://metanit.com/java/tutorial/3.2.php
 ```
 
 ## ЗАМЕЧАНИЯ
@@ -87,7 +99,9 @@ curl -G -d "page=2" http://localhost:8080/workouts
 - `-d` по умолчанию выставляет `Content-Type: application/x-www-form-urlencoded`. REST API на Spring ждёт JSON → без `-H "Content-Type: application/json"` (или `--json`) вернётся **415 Unsupported Media Type**.
 - Заголовок `-H "Content-Type: ..."` переопределяет умолчание от `-d`.
 - Прогресс-бар (`#` в выводе) не ошибка — уберите через `-s` или `-o`.
+- Серверы могут отличать curl от браузера по: `User-Agent` (по умолчанию `curl/<версия>`), набору заголовков (`Accept`, `Accept-Language`, ...), TLS-fingerprint (JA3/JA4), IP-репутации. Лёгкий антискрейпинг — фильтр по подстроке в UA — обходится через `-A`/`-H`. JS-челленджи и fingerprint-проверки (Cloudflare и подобные) curl не обойдёт — `curl-impersonate` или браузерная автоматизация (Playwright/Selenium).
+- Фильтр по User-Agent — не мера безопасности, а просьба не скрейпить: обход для чтения страницы — нормальная практика; массовый парсинг — вопрос правил сайта и robots.txt.
 
 ## СМ. ТАКЖЕ
 
-docker(1), psql(1), документация проекта (theory/spring)
+docker(1), git(1), psql(1), документация проекта (theory/spring)
