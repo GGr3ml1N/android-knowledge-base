@@ -5,52 +5,59 @@ KMP-приложение для записи тренировок (тренир�
 
 Стек: Kotlin 2.3, Compose Multiplatform 1.10, Decompose 3.5, MVIKotlin 4.3, Koin 4.2 (annotations + compiler plugin), SQLDelight 2.2, kotlinx-datetime.
 
-Обновлено: 2026-12-11.
+Обновлено: 2026-12-15.
 
 ## Статус
 
-Ветка функционально завершена: полный CRUD тренировок/упражнений/подходов за текущий день, удаление с подтверждением. Идёт UI-итерация по скриншотам. Много незакоммиченных изменений (коммит за пользователем; сообщение в `.commit/commit.md` устарело — перегенерировать перед коммитом). Тесты зелёные на всех таргетах (последний полный прогон 12-10).
+Закоммичено: ff85a83 (тренировочный flow + документация), d934c16 (пост-merge чистка + KDoc), 87bb607 (удаление с подтверждением + UI-полировка), e0884ab (батч строковых моделей и CRUD-правил подходов). Тесты зелёные на всех таргетах 12-15 (добавлен кейс updateRepBlockWeight), `:androidapp:assembleDebug` зелёный.
 
 ## Реализовано (код)
 
-- **БД**: Workout (id, name, start_timestamp) → WorkoutExercise → RepBlock; каскады, авто-order_index, VIEW workoutFullInfo; полный CRUD в .sq.
-- **Data/Domain**: I*Dao + реализации в dao/impl, I*Repository + реализации, интеракторы (Workout/WorkoutExercise/RepBlock) вместо use cases (легаси удалены). Диспетчеры через Koin: SQL = IO.limitedParallelism(1) для всех операций с БД, IO, DEFAULT (@Named(DispatcherName.X)).
-- **Стандарты кода**: именованные аргументы везде, где возможно (~80 вызовов; исключения — trailing-лямбды и вызовы функциональных типов); KDoc покрыт публичный API data/domain (@property для полей, override наследуют KDoc интерфейса). Правило про именованные аргументы в AGENTS.md.
-- **Presentation**: единый State(currentDate, workoutList); bootstrapper + подписка на Flow БД; оптимистичные обновления имени/повторений с debounce 500 мс; reducer очищает список при пустой эмиссии.
-- **Идентичность списков**: вложенные списки — Column + key(exercise.id)/key(repBlock.id), НЕ LazyColumn (вложенный вертикальный lazy внутри item внешнего падает на infinite constraints). remember внутри key — без ключей-значений; начальные значения полей из модели.
-- **Удаление**: long press по карточке (combinedClickable) → ConfirmationDialog; диалог вынесен в переиспользуемый `presentation/components/ConfirmationDialog.kt` (stateless, видимость у вызывающей стороны). DeleteBlock (error-цвет) подключён через onDelete-колбэк из WorkoutExerciseItems.
-- **UI-механика**: компактные кнопки добавления (TextButton + подпись «Упражнение»/«Подход»), стрелка раскрытия с поворотом animateFloatAsState, капитализация имён (KeyboardCapitalization.Sentences), имя упражнения создаётся пустым (плейсхолдер вместо литеры).
+- **БД**: Workout (id, name, start_timestamp) → WorkoutExercise → RepBlock; каскады, авто-order_index, VIEW workoutFullInfo; полный CRUD в .sq, включая updateRepBlockWeight, getRepBlockById/getRepBlockCount, getLastIdInserted.
+- **Data/Domain**: I*Dao + реализации в dao/impl, I*Repository + реализации, интеракторы вместо use cases. Диспетчеры через Koin: SQL = IO.limitedParallelism(1), IO, DEFAULT. Database обёртки transaction/transactionWithResult. insertWorkoutExercise возвращает id; удаление последнего подхода удаляет упражнение в одной транзакции.
+- **Presentation-модели**: WorkoutModel/WorkoutExerciseModel/RepBlockModel в presentation/training/model — reps/weight сырыми строками, isRepsValid/isWeightValid вычисляются через toLongOrNull/toDoubleOrNull; @Immutable переехал сюда из domain-моделей.
+- **Store**: сообщения несут сырые строки; executor парсит и пишет в БД только при успешном парсинге (невалидное не персистится); оптимистичный dispatch + debounce 500 мс; reducer сливает эмиссии БД через mergeWorkouts (сырая строка сохраняется, если её парс равен пришедшему); AddWorkoutExercise создаёт первый подход; labels-поток проброшен через TrainingComponent; сбор состояния lifecycle-aware.
+- **UI полей**: полностью управляемые строками модели; isError красит border цветом error; RepInputField/OutlinedNumberField вынесены; подсказки и подписи («Масса», «Повтор») в ресурсах; cursorBrush задан.
+- **Удаление**: long press по карточке и кнопка → ConfirmationDialog (переиспользуемый, presentation/components/); удаление упражнения тоже через диалог; разделители между подходами; кнопки добавления/удаления в одном ряду.
+- **Стандарты кода**: именованные аргументы везде, где возможно; KDoc публичного API data/domain; правило в AGENTS.md.
+- **Идентичность списков**: Column + key(id), не вложенный LazyColumn; remember внутри key без ключей-значений.
 
-## UI-решения и артефакты (12-10–11)
+## UI-решения и артефакты (12-10–15)
 
-- **Палитра**: Color.kt генерится M3-утилкой в зелёных тонах — руками НЕ редактировать (правило в памяти). Дизайн только на уровне компонентов.
-- **Карточка**: surface + BorderStroke(1.dp, secondaryContainer), БЕЗ elevation — тёмные углы давала тень (spot+ambient складываются в углах), не связка background+border.
-- **Ripple**: clip должен стоять ДО clickable в цепочке, иначе индикация вылезает за скруглённые углы; ripple родителя проступает сквозь прозрачные поля как затемнение (indication = null или сужение области клика). Порядок clickable/background влияет на видимость ripple (под непрозрачным фоном он скрыт).
-- **Поля веса/повторов**: surface + border outlineVariant; decorationBox Box без размера = wrap content → textAlign Center не центрирует по пилюле (убрать decorationBox у числовых полей или Box.fillMaxSize).
-- **Зазор между TextButton-рядами**: contentPadding + defaultMinSize не помогают — внутри M3 minimumInteractiveComponentSize резервирует 48.dp layout-места; фикс — Modifier.requiredHeight снаружи (у пользователя константа BUTTON_REQUIRED_HEIGHT = 40).
-- **Блок упражнения**: зелёный tint (secondaryContainer/primaryContainer — пользователь тюнит), clip перед clickable.
-- Пользовательские тюнинги: enabled = isExpanded у полей имён, цвета текстов onSecondaryContainer/onPrimaryContainer, обводки у AddNewBlock/DeleteBlock, отступы padding(start = 16.dp).
+- **Палитра**: Color.kt генерится M3-утилкой в зелёных тонах — руками НЕ редактировать. Дизайн только на уровне компонентов.
+- **Карточка**: surface + BorderStroke(secondaryContainer), БЕЗ elevation — тёмные углы давала тень, не связка background+border.
+- **Ripple**: clip ДО clickable; ripple родителя проступает сквозь прозрачные поля; под непрозрачным фоном скрыт.
+- **Зазор TextButton-рядов**: внутренний M3 minimumInteractiveComponentSize резервирует 48.dp; фикс — requiredHeight снаружи (BUTTON_REQUIRED_HEIGHT = 40).
+- **Modifier-цепочка**: параметр modifier первым (внешние инструкции снаружи), внутренние отступы после background/clip; .then(modifier) в конце — ошибка.
+- **Поля ввода и нормализация**: value прямо из нормализованной модели ломает ввод (съеденная точка, откат пустого, прыжок курсора, NumberFormatException на промежуточных строках). Решение — сырые строки в presentation-моделях + производный isError; labels только для одноразовых событий, не для персистентной подсветки.
+- **Receiver-shadowing в reducer**: лямбда с receiver'ом затеняет msg.* голоым именем — copy(weight = weight) был silent no-op (задержка ввода веса); всегда квалифицировать msg.*.
+- **Эмиссии БД**: distinctUntilChanged гасит повторные записи того же значения; гибрид «сырое UI + форс-0 в БД» давал асимметрию стирания; принята семантика skip-write при невалидном вводе.
+- **JVM erasure**: одноимённые расширения List<X>.toModel() clashed на Android (на iOS молчит) — переименованы по типам.
 
 ## Закрытые проблемы
 
-- Пост-merge хвосты (дубли импортов, пакет TopBar, STABLE_TIME_ZONE в интеракторе, getWorkoutsByDate, регресс пустого списка) — исправлены пользователем, проверены.
-- Тесты-«бомбы» DateUtilsTest → фиксированный Instant + явный UTC.
-- xcode-select → Xcode.app, iOS-тесты линкуются.
-- Позиционные remember в forEach → key()-идентичность.
-- Диалог удаления вынесен в переиспользуемый компонент.
+- Пост-merge хвосты, тесты-«бомбы» DateUtilsTest, xcode-select, позиционные remember, диалог в переиспользуемый компонент.
+- Скрытие клавиатуры по тапу мимо полей (12-11), CurrentTimeZone getter (12-11).
+- No-op reducer веса (receiver-shadowing) — 12-14.
+- Снап сырого ввода нормализованной эмиссией БД — mergeWorkouts (12-14).
+- Асимметрия стирания поля — семантика skip-write (12-15).
+- JVM clash toModel — переименование (12-14).
+- Устаревшие моки после смены контрактов DAO + отсутствующий кейс updateRepBlockWeight — 12-15, тесты зелёные.
 
 ## Прочие замечания (открыто)
 
-- Поле веса: onValueChange с интентом закомментирован — редактирование веса не реализовано (нужен UpdateRepBlockWeight в контракте/DAO/интеракторе).
-- ~~Скрытие клавиатуры по тапу мимо полей~~ — закрыто 12-11: pointerInput + detectTapGestures(onTap = focusManager.clearFocus()) на Scaffold в MainScreen.
 - MainStore — состояние-плейсхолдер Any(); lifecycle Store без essenty.
-- ~~CURRENT_TIME_ZONE вычисляется один раз~~ — закрыто 12-11: CurrentTimeZone теперь getter, пересчитывается при каждом обращении.
 - enabled = isExpanded у полей имён: редактирование только в раскрытом виде — следить за UX.
+- contentDescription = null у интерактивных иконок (стрелка, удаление, FAB) — недоступно для TalkBack.
+- TrainingListScreen: fabVisibility от непустоты списка — пустышка; задумка прятать при скролле не реализована.
+- IconButton удаления подхода: weight + фиксированный size конфликтуют; touch-target 28.dp < 48.
+- currentDay в MainScreen не обновляется после полуночи; preview arrayListOf()/лишний @FlowPreview; гуляющий ритм отступов.
+- Проверить, убран ли отладочный LaunchedEffect(debug) в TrainingScreen после перехода на lifecycle-aware сбор.
 
 ## Не реализовано
 
 - Таб «Дневник», выбор даты в TopBar, экран истории.
-- Редактирование веса, единицы («кг») и номера подходов в строке подхода.
+- Единицы («кг») и номера подходов в строке подхода.
 - Тесты Store/Component.
 - WAL-режим (отложено).
 
@@ -58,7 +65,8 @@ KMP-приложение для записи тренировок (тренир�
 
 <!-- Сюда дописывать планы на будущее -->
 
-- Ближайшее: перегенерировать commit-message под текущий набор изменений и закоммитить; добить дизайн (типографика/отступы), клавиатуру, вес.
+- Ближайшее: пройти остаток UI-ревью — fabVisibility от скролла, contentDescription, touch-target удаления, мелочи (отступы/типографика, единицы и номера подходов).
 - Отложено: WAL (PRAGMA journal_mode=WAL, на iOS вручную в DriverFactory); раздельные диспетчеры чтения/записи при необходимости.
 - Архитектурное решение: интеракторы — дефолт (по одному на агрегат); use case выносить только при появлении настоящей бизнес-логики. Упражнения/подходы — часть агрегата Workout.
 - Переиспользуемые UI-компоненты складывать в presentation/components/ (ConfirmationDialog уже там).
+- При смене контракта DAO/репозитория — сразу обновлять моки и добавлять тест-кейс на новый метод.
