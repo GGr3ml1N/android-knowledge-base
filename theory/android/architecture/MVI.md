@@ -70,3 +70,8 @@ class FeedViewModel(private val repo: NewsRepository) : ViewModel() {
 - Бойлерплейт: на каждый экран Action/State/Effect.
 - `data class` со списками: `copy(items = newList)` — если список большой и меняется часто, в Compose могут быть лишние рекомпозиции (см. stability в [[!Jetpack Compose]]).
 - Один гигантский State на весь экран: при 30+ полях дробят на под-состояния (паттерн подсостояний, ESM-подход).
+- Labels/Effects — одноразовые события (снекбар, навигация), не персистентное состояние. Подписка в экране: `LaunchedEffect(component) { component.labels.collect { ... } }`; компонент пробрасывает `store.labels`. Навигационные labels допустимо коллекить в скоупе компонента. Персистентная индикация (isError поля) — производная от State, не от labels.
+- Оптимистичный dispatch в executor + debounce записи в БД — легитимный MVI. Цикл intent→executor→reducer→state→UI сам по себе ввод не ломает (внутренний буфер BasicTextField применяет keystroke мгновенно); ломает НОРМАЛИЗАЦИЯ внутри цикла: модель хранит парсенное число, поле обязано показывать сырой текст (см. [[BasicTextField]]).
+- Решение: presentation-модели с сырыми строками + вычисляемая валидность (`toLongOrNull() != null`); нормализация только при записи в БД; невалидное не персистится (skip-write).
+- Эмиссии БД после debounce затирают сырой ввод нормализованным значением → reducer сливает incoming с текущим, сохраняя сырую строку, если её парс равен пришедшему; `distinctUntilChanged` гасит повторные записи того же значения.
+- Receiver-лямбды в reducer затеняют msg.* голоым именем: `copy(weight = weight)` внутри update-лямбды с receiver'ом модели — silent no-op. Всегда квалифицировать msg.*.

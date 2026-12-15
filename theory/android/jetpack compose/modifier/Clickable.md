@@ -16,4 +16,11 @@ fun Modifier.clickable(
 - `role`: объект типа `Role?`, который устанавливает тип визуального элемента. По умолчанию равен `null`
 - `onClick`: функция типа `() -> Unit`, которая собственно и обрабатывает нажатие.
 
+### Ripple и порядок модификаторов
+- Индикация (ripple) рисуется на узле `clickable` и обрезается только clip'ами, стоящими ВЫШЕ по цепочке. Скругление в `background(shape)` или `shape` контейнера ripple не обрезает — он вылезает за углы. Фикс: `.clip(shape)` до `.clickable(...)` (см. [[Clip]]).
+- Ripple родителя проступает сквозь прозрачные дочерние поля (BasicTextField без фона) как затемнение поля. Фиксы: `indication = null` (обязательно с `remember { MutableInteractionSource() }`) или сужение области клика до заголовка.
+- Порядок clickable/background: индикация рисуется под последующими модификаторами; непрозрачный background после clickable полностью скрывает ripple.
+- `combinedClickable(onClick, onLongClick)` умеет long press; обычный `clickable` — нет.
+- Пустой `onClick = {}` даёт ripple «в никуда»: либо осмысленное действие, либо убирать ветку клика.
+
 #done
